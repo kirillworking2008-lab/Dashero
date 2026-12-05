@@ -57,8 +57,8 @@ const DATA = (() => {
     { id: 'secondWind', name: 'Второе дыхание', desc: '1 раз за забег: воскрешение с 40% HP', tier: 3, max: 1, icon: '凤凰' },
   ];
 
-  // rarity colors by tier
-  const TIER_COLORS = { 1: '#9e9e9e', 2: '#42a5f5', 3: '#ab47bc' };
+  // rarity colors by tier (Archero-like: gray / blue / gold-orange)
+  const TIER_COLORS = { 1: '#90a4ae', 2: '#42a5f5', 3: '#ffb300' };
   const TIER_NAMES  = { 1: 'обычное', 2: 'редкое', 3: 'эпическое' };
 
   // ---------- ENEMIES ----------

@@ -270,7 +270,7 @@ const UI = {
     choices.forEach(a => {
       const color = DATA.TIER_COLORS[a.tier];
       const card = document.createElement('button');
-      card.className = 'ability-card';
+      card.className = 'ability-card' + (a.tier === 3 ? ' tier-3' : a.tier === 2 ? ' tier-2' : '');
       card.style.setProperty('--tier', color);
       const cur = Game.abil[a.id] || 0;
       card.innerHTML = `
