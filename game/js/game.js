@@ -162,6 +162,7 @@ const Game = {
       hp: base.maxHp, maxHp: base.maxHp,
       ...base,
       facing: -Math.PI / 2,
+      vx: 0, vy: 0,
       fireCd: 0,
       dashCd: 0,
       dashTime: 0,
@@ -174,6 +175,8 @@ const Game = {
       burn: null,
       heroColor: hero.color,
       heroId: hero.id,
+      // animation state (pseudo-3D pose)
+      anim: { phase: rand(TAU), lean: 0, bob: 0, stretch: 0, recoil: 0, hitSquash: 0 },
     };
 
     this.enemies = [];
@@ -311,6 +314,7 @@ const Game = {
 
   update(dt) {
     this.elapsed += dt;
+    this._lastDt = dt;
     const p = this.player;
 
     // ---- spawn queue ----
@@ -389,6 +393,7 @@ const Game = {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.flash > 0) e.flash -= dt;
+      const ex0 = e.x, ey0 = e.y;
 
       // burn
       if (e.burnT > 0) {
@@ -405,6 +410,8 @@ const Game = {
         this.updateEnemyAI(e, dt, i);
         if (!this.enemies[i]) continue; // removed
       }
+      e._vx = (e.x - ex0) / Math.max(dt, 1e-4);
+      e._vy = (e.y - ey0) / Math.max(dt, 1e-4);
 
       // touch damage to player
       if (p.invuln <= 0 && p.dashTime <= 0) {
@@ -633,6 +640,9 @@ const Game = {
       for (let i = 0; i < 8; i++) this.spawnParticle(p.x, p.y, p.heroColor, 3, 160);
     }
 
+    // track velocity + pose animation
+    const ox = p.x, oy = p.y;
+
     if (p.dashTime > 0) {
       p.dashTime -= dt;
       const sp = 620;
@@ -648,6 +658,14 @@ const Game = {
 
     // clamp to arena floor
     this.clampArena(p, p.r);
+
+    p.vx = (p.x - ox) / Math.max(dt, 1e-4);
+    p.vy = (p.y - oy) / Math.max(dt, 1e-4);
+    this._updatePose(p.anim, dt, p.vx, p.vy, {
+      dash: p.dashTime > 0,
+      recoil: p.fireCd > 0.05 && p.fireCd < 0.18,
+      hit: p.hurtFlash > 0,
+    });
 
     // shooting when standing still
     p.fireCd -= dt;
@@ -1342,10 +1360,11 @@ const Game = {
       ctx.shadowBlur = 0;
     }
 
-    // ---- enemies ----
-    for (const e of this.enemies) {
-      this._drawEnemy(ctx, e);
-    }
+    // ---- actors (enemies + player), depth-sorted by y ----
+    const actors = this.enemies.map(e => ({ y: e.y, draw: () => this._drawEnemy(ctx, e) }));
+    if (p) actors.push({ y: p.y, draw: () => this._drawPlayer(ctx, p) });
+    actors.sort((a, b) => a.y - b.y);
+    for (const a of actors) a.draw();
 
     // boss HP bar (below HUD)
     const boss = this.enemies.find(e => e.boss);
@@ -1430,9 +1449,6 @@ const Game = {
       ctx.strokeStyle = '#90a4ae'; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.restore();
     }
-
-    // ---- player (archer) ----
-    if (p) this._drawPlayer(ctx, p);
 
     // ---- damage floats ----
     for (const f of this.floats) {
@@ -1585,17 +1601,75 @@ const Game = {
     ctx.fillRect(0, 0, this.W, this.H);
   },
 
+  // ---------- pose (pseudo-3D lean / bob / squash) ----------
+  _updatePose(anim, dt, vx, vy, flags) {
+    if (!anim) return;
+    const speed = Math.hypot(vx, vy);
+    const moving = speed > 20;
+
+    // run cycle phase
+    anim.phase += dt * (moving ? 7 + speed * 0.012 : 2.5);
+
+    // lean into movement direction (rotation, like running tilt)
+    const leanTarget = moving ? clamp((vx * 0.0009), -0.38, 0.38) : 0;
+    anim.lean += (leanTarget - anim.lean) * Math.min(1, dt * 10);
+
+    // vertical bob while moving (hop), gentle breath when idle
+    const bobTarget = moving
+      ? Math.abs(Math.sin(anim.phase)) * 6
+      : Math.sin(anim.phase) * 1.5;
+    anim.bob += (bobTarget - anim.bob) * Math.min(1, dt * 14);
+
+    // dash = stretch along move, hit = squash
+    anim.stretch = flags.dash ? 1 : Math.max(0, anim.stretch - dt * 6);
+    if (flags.recoil) anim.recoil = 1;
+    else anim.recoil = Math.max(0, anim.recoil - dt * 8);
+    if (flags.hit) anim.hitSquash = 1;
+    else anim.hitSquash = Math.max(0, anim.hitSquash - dt * 7);
+  },
+
+  // depth perspective: lower on screen = slightly bigger (closer to camera)
+  _perspY(y) {
+    return 1 + (y / Math.max(this.H, 1) - 0.5) * 0.14;
+  },
+
   // ---------- enemy visual ----------
   _drawEnemy(ctx, e) {
+    // ensure pose state
+    if (!e.anim) e.anim = { phase: rand(TAU), lean: 0, bob: 0, stretch: 0, recoil: 0, hitSquash: 0 };
+    const ed = e._vx || 0, eedy = e._vy || 0;
+    this._updatePose(e.anim, Math.min(this._lastDt || 0.016, 0.05), ed, eedy, {
+      dash: e.charging === true,
+      recoil: false,
+      hit: e.flash > 0,
+    });
+
+    const anim = e.anim;
+    const persp = this._perspY(e.y);
+    const bob = -anim.bob;
+    const hitSq = anim.hitSquash;
+    const sx = persp * (1 + anim.stretch * 0.25) * (1 + hitSq * 0.18);
+    const sy = persp * (1 - anim.stretch * 0.18) * (1 - hitSq * 0.15);
+
     ctx.save();
     ctx.translate(e.x, e.y);
+
+    // shadow stays on ground (no bob)
+    const shAlpha = 0.35 - anim.bob * 0.02;
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.15, shAlpha)})`;
+    ctx.beginPath(); ctx.ellipse(0, e.r * 0.7, e.r * 0.85 * persp, e.r * 0.35 * persp, 0, 0, TAU); ctx.fill();
+
+    // body: bob up, lean, squash — pivot at feet
+    ctx.save();
+    ctx.translate(0, bob);
+    ctx.translate(0, e.r * 0.55);
+    ctx.rotate(anim.lean);
+    ctx.scale(sx, sy);
+    ctx.translate(0, -e.r * 0.55);
+
     const isFrozen = e.freeze > 0;
     const flashing = e.flash > 0;
     const r = e.r;
-
-    // shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath(); ctx.ellipse(0, r * 0.7, r * 0.85, r * 0.35, 0, 0, TAU); ctx.fill();
 
     // sprite map: enemy type → loaded image key
     const spriteKey = e.boss
@@ -1702,10 +1776,12 @@ const Game = {
       ctx.shadowBlur = 0;
     }
 
-    // hp bar for non-boss
+    ctx.restore(); // end body transform (lean/bob/squash)
+
+    // hp bar for non-boss — always upright, offset by bob+persp
     if (e.hp < e.maxHp && !e.boss) {
       const w = Math.max(r * 2, 26);
-      const by = -r - 12;
+      const by = -r * persp - 12 + bob;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(-w / 2 - 1, by - 1, w + 2, 6, 3); else ctx.rect(-w / 2 - 1, by - 1, w + 2, 6);
@@ -1720,20 +1796,33 @@ const Game = {
     ctx.restore();
   },
 
-  // ---------- player visual (sprite archer) ----------
+  // ---------- player visual (sprite archer, pseudo-3D pose) ----------
   _drawPlayer(ctx, p) {
+    if (!p.anim) p.anim = { phase: 0, lean: 0, bob: 0, stretch: 0, recoil: 0, hitSquash: 0 };
+    const anim = p.anim;
+    const persp = this._perspY(p.y);
+    const bob = -anim.bob;
+    const hitSq = anim.hitSquash;
+    // dash stretches along facing, hit squashes, recoil pushes back a bit
+    const dashStretch = anim.stretch;
+    const sx = persp * (1 + dashStretch * 0.35) * (1 + hitSq * 0.2) * (1 - anim.recoil * 0.08);
+    const sy = persp * (1 - dashStretch * 0.22) * (1 - hitSq * 0.16) * (1 + anim.recoil * 0.06);
+
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.beginPath(); ctx.ellipse(0, p.r * 0.8, p.r * 0.95, p.r * 0.38, 0, 0, TAU); ctx.fill();
+    // shadow stays on ground, shrinks when airborne
+    const shA = 0.4 - anim.bob * 0.025;
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.12, shA)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, p.r * 0.8, p.r * 0.95 * persp * (1 - anim.bob * 0.02), p.r * 0.38 * persp, 0, 0, TAU);
+    ctx.fill();
 
-    // dash ghost trail
+    // dash ghost afterimage
     if (p.dashTime > 0) {
-      ctx.globalAlpha = 0.3;
+      ctx.globalAlpha = 0.28;
       ctx.fillStyle = p.heroColor;
-      ctx.beginPath(); ctx.arc(0, 0, p.r + 8, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, bob, p.r + 8, 0, TAU); ctx.fill();
       ctx.globalAlpha = 1;
     }
 
@@ -1741,9 +1830,23 @@ const Game = {
     const blink = p.invuln > 0 && Math.floor(this.elapsed * 20) % 2 === 0;
     if (blink) ctx.globalAlpha = 0.45;
 
+    // body transform: bob + lean into run + squash/stretch (pivot at feet)
+    ctx.translate(0, bob);
+    // lean rotates toward movement direction (facing tilt)
+    const leanDraw = anim.lean + (p.dashTime > 0 ? p.dashDy * 0.22 : 0);
+    ctx.translate(0, p.r * 0.55);
+    ctx.rotate(leanDraw);
+    ctx.scale(sx, sy);
+    ctx.translate(0, -p.r * 0.55);
+
+    // slight recoil offset opposite to facing
+    if (anim.recoil > 0.01) {
+      ctx.translate(-Math.cos(p.facing) * 3 * anim.recoil, -Math.sin(p.facing) * 3 * anim.recoil);
+    }
+
     const img = this.sprites.player;
     const flip = Math.cos(p.facing) < -0.05;
-    const size = p.r * 3.1; // sprite bigger than hitbox
+    const size = p.r * 3.1;
     if (img && img.complete && img.naturalWidth) {
       ctx.save();
       if (flip) ctx.scale(-1, 1);
@@ -1751,7 +1854,6 @@ const Game = {
       ctx.drawImage(img, -size / 2, -size / 2 - p.r * 0.35, size, size);
       ctx.restore();
     } else {
-      // fallback vector archer
       const bodyColor = p.hurtFlash > 0 ? '#ffffff' : p.heroColor;
       ctx.fillStyle = bodyColor;
       ctx.strokeStyle = 'rgba(0,0,0,0.55)';
