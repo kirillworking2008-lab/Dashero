@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>DASHero</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== MAIN MENU ===== -->
+  <div id="screen-menu" class="screen active">
+    <div class="menu-bg"></div>
+    <div class="menu-content">
+      <div class="logo">
+        <span class="logo-dash">DASH</span><span class="logo-ero">ero</span>
+        <div class="logo-sub">выживи. прокачайся. повтори.</div>
+      </div>
+      <div class="menu-currencies">
+        <div class="coin-chip"><span class="chip-ico">◉</span><span id="menu-gold">0</span></div>
+        <div class="gem-chip"><span class="chip-ico">◆</span><span id="menu-gems">0</span></div>
+      </div>
+      <div class="menu-buttons">
+        <button class="btn btn-primary btn-big" id="btn-play">ИГРАТЬ</button>
+        <div class="menu-row">
+          <button class="btn btn-secondary" id="btn-heroes">Герои</button>
+          <button class="btn btn-secondary" id="btn-upgrades">Прокачка</button>
+        </div>
+        <div class="menu-row">
+          <button class="btn btn-secondary" id="btn-achievements">Награды</button>
+          <button class="btn btn-secondary" id="btn-modes">Режимы</button>
+        </div>
+        <div class="menu-row">
+          <button class="btn btn-ghost" id="btn-howto">Как играть</button>
+          <button class="btn btn-ghost" id="btn-settings">Звук: <span id="sound-state">вкл</span></button>
+        </div>
+      </div>
+      <div class="menu-footer">
+        <div class="best-line" id="best-line">Лучшая комната: 0 · Рекорд: 0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODE SELECT ===== -->
+  <div id="screen-modes" class="screen">
+    <div class="panel-wrap">
+      <div class="panel">
+        <h2>Режимы</h2>
+        <button class="mode-card" id="mode-classic">
+          <div class="mode-name">Классика</div>
+          <div class="mode-desc">Комнаты, боссы каждые 5 комнат. Цель — зайти как дальше.</div>
+        </button>
+        <button class="mode-card" id="mode-endless">
+          <div class="mode-name">Эндлесс</div>
+          <div class="mode-desc">Бесконечные волны. Сложность растёт без остановки. Счёт важнее.</div>
+        </button>
+        <button class="mode-card" id="mode-daily">
+          <div class="mode-name">И испытание дня</div>
+          <div class="mode-desc" id="daily-desc">Одна попытка в день. Одинаковые условия для всех.</div>
+        </button>
+        <button class="btn btn-ghost btn-back" data-back>Назад</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== HERO SELECT ===== -->
+  <div id="screen-heroes" class="screen">
+    <div class="panel-wrap">
+      <div class="panel">
+        <h2>Герои</h2>
+        <div id="hero-list" class="hero-list"></div>
+        <button class="btn btn-ghost btn-back" data-back>Назад</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== UPGRADES ===== -->
+  <div id="screen-upgrades" class="screen">
+    <div class="panel-wrap">
+      <div class="panel">
+        <h2>Прокачка</h2>
+        <div class="coin-chip big"><span class="chip-ico">◉</span><span id="upg-gold">0</span></div>
+        <div id="upgrade-list" class="upgrade-list"></div>
+        <button class="btn btn-ghost btn-back" data-back>Назад</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== ACHIEVEMENTS ===== -->
+  <div id="screen-achievements" class="screen">
+    <div class="panel-wrap">
+      <div class="panel">
+        <h2>Награды</h2>
+        <div class="gem-chip big"><span class="chip-ico">◆</span><span id="ach-gems">0</span></div>
+        <div id="ach-list" class="ach-list"></div>
+        <button class="btn btn-ghost btn-back" data-back>Назад</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== HOW TO PLAY ===== -->
+  <div id="screen-howto" class="screen">
+    <div class="panel-wrap">
+      <div class="panel">
+        <h2>Как играть</h2>
+        <div class="howto-text">
+          <p><b>Движение</b> — левая часть экрана (джойстик) или WASD.</p>
+          <p><b>Стрельба</b> — автоматическая, в ближайшего врага, когда стоишь на месте.</p>
+          <p><b>Рывок</b> — кнопка справа внизу (или Пробел). Во время рывка ты неуязвим и вредишь врагам на пути.</p>
+          <p><b>Опыт</b> — с фиолетовых сфер. Левелап = выбор 1 из 3 улучшений. Собирай синергии!</p>
+          <p><b>Золото</b> — постоянная прокачка между забегами. <b>Кристаллы</b> — герои и награды.</p>
+          <p><b>Босс</b> каждые 5 комнат. После смерти забег заканчивается — но прогресс остаётся.</p>
+        </div>
+        <button class="btn btn-ghost btn-back" data-back>Назад</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== SETTINGS (merged into menu, but kept simple) ===== -->
+
+  <!-- ===== RUN HUD ===== -->
+  <div id="screen-run" class="screen">
+    <canvas id="game-canvas"></canvas>
+
+    <div id="hud-top">
+      <div class="hud-left">
+        <div class="hp-bar"><div class="hp-fill" id="hp-fill"></div><span id="hp-text">100/100</span></div>
+        <div class="xp-bar"><div class="xp-fill" id="xp-fill"></div></div>
+        <div class="level-chip">ур. <span id="level-num">1</span></div>
+      </div>
+      <div class="hud-center">
+        <div class="room-chip" id="room-chip">Комната 1</div>
+        <div class="combo-chip" id="combo-chip"></div>
+      </div>
+      <div class="hud-right">
+        <div class="coin-chip small"><span class="chip-ico">◉</span><span id="run-gold">0</span></div>
+        <button class="icon-btn" id="btn-pause">II</button>
+      </div>
+    </div>
+
+    <div id="dash-wrap">
+      <button id="btn-dash">
+        <div class="dash-cool" id="dash-cool"></div>
+        <span class="dash-ico">»</span>
+      </button>
+      <div id="dash-ready-text">ГОТОВ</div>
+    </div>
+
+    <div id="joystick-zone">
+      <div id="joy-base" class="hidden"><div id="joy-stick"></div></div>
+    </div>
+
+    <!-- Ability pick overlay -->
+    <div id="overlay-abilities" class="overlay hidden">
+      <div class="overlay-title">LEVEL UP!</div>
+      <div class="overlay-sub">выбери улучшение</div>
+      <div id="ability-cards" class="ability-cards"></div>
+    </div>
+
+    <!-- Pause overlay -->
+    <div id="overlay-pause" class="overlay hidden">
+      <div class="overlay-title">ПАУЗА</div>
+      <div class="pause-buttons">
+        <button class="btn btn-primary" id="btn-resume">Продолжить</button>
+        <button class="btn btn-ghost" id="btn-quit">В меню</button>
+      </div>
+    </div>
+
+    <!-- Room clear banner -->
+    <div id="room-banner" class="banner hidden"></div>
+    <!-- Boss banner -->
+    <div id="boss-banner" class="banner boss hidden"></div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <!-- ===== GAME OVER ===== -->
+  <div id="screen-gameover" class="screen">
+    <div class="panel-wrap">
+      <div class="panel gameover-panel">
+        <h2 id="go-title">ЗАБЕГ ОКОНЧЕН</h2>
+        <div id="go-daily-result" class="daily-result hidden"></div>
+        <div class="go-stats">
+          <div class="go-stat"><span>Комната</span><b id="go-room">1</b></div>
+          <div class="go-stat"><span>Уровень</span><b id="go-level">1</b></div>
+          <div class="go-stat"><span>Убийства</span><b id="go-kills">0</b></div>
+          <div class="go-stat"><span>Макс. комбо</span><b id="go-combo">0</b></div>
+          <div class="go-stat"><span>Золото</span><b id="go-gold">0</b></div>
+          <div class="go-stat go-score"><span>Счёт</span><b id="go-score">0</b></div>
+        </div>
+        <div id="go-newrecord" class="new-record hidden">★ НОВЫЙ РЕКОРД! ★</div>
+        <div id="go-achievements" class="go-ach"></div>
+        <div class="pause-buttons">
+          <button class="btn btn-primary" id="btn-retry">Ещё раз</button>
+          <button class="btn btn-ghost" id="btn-go-menu">В меню</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
