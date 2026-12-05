@@ -51,11 +51,29 @@ const Game = {
   raf: 0,
 
   // ---------- lifecycle ----------
+  sprites: {},
+
+  loadSprites() {
+    const paths = {
+      player: 'assets/sprite_player.png',
+      slime: 'assets/sprite_slime.png',
+      runner: 'assets/sprite_runner.png',
+      shooter: 'assets/sprite_skeleton.png',
+      golem: 'assets/sprite_golem.png',
+    };
+    for (const [key, src] of Object.entries(paths)) {
+      const img = new Image();
+      img.src = src;
+      this.sprites[key] = img;
+    }
+  },
+
   init() {
     this.canvas = document.getElementById('game-canvas');
     this.ctx = this.canvas.getContext('2d');
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    this.loadSprites();
     Input.init(this.canvas);
 
     document.getElementById('btn-pause').onclick = () => this.pause();
@@ -1574,107 +1592,108 @@ const Game = {
     const isFrozen = e.freeze > 0;
     const flashing = e.flash > 0;
     const r = e.r;
-    const baseColor = flashing ? '#ffffff' : (isFrozen ? '#80deea' : e.color);
 
     // shadow
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath(); ctx.ellipse(0, r * 0.7, r * 0.85, r * 0.35, 0, 0, TAU); ctx.fill();
 
-    // bomber fuse pulse
-    let bodyColor = baseColor;
-    if (e.behavior === 'bomber' && e.fuseT >= 0) {
-      const t = 1 - e.fuseT / e.fuse;
-      bodyColor = `rgb(255, ${Math.floor(80 + 100 * (1 - t))}, ${Math.floor(80 * (1 - t))})`;
-    }
+    // sprite map: enemy type → loaded image key
+    const spriteKey = e.boss
+      ? (e.key === 'golem' ? 'golem' : null)
+      : ({ slime: 'slime', runner: 'runner', shooter: 'shooter' }[e.type] || null);
+    const img = spriteKey ? this.sprites[spriteKey] : null;
+    const spriteOk = img && img.complete && img.naturalWidth;
 
-    // body shapes
-    ctx.shadowColor = bodyColor; ctx.shadowBlur = e.boss ? 18 : 6;
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 2.5;
-
-    if (e.boss) {
-      // boss: chunky polygon
-      ctx.beginPath();
-      const sides = 6;
-      for (let i = 0; i < sides; i++) {
-        const ang = (i / sides) * TAU + this.elapsed * 0.4;
-        const rr = r * (1 + 0.07 * Math.sin(this.elapsed * 3 + i));
-        if (i === 0) ctx.moveTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
-        else ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+    if (spriteOk) {
+      const look = angleTo(this.player.x, this.player.y, e.x, e.y);
+      const flip = Math.cos(look) < 0;
+      const size = r * 2.7;
+      ctx.save();
+      if (flip) ctx.scale(-1, 1);
+      if (isFrozen) ctx.filter = 'hue-rotate(160deg) saturate(0.6) brightness(1.2)';
+      else if (flashing) ctx.filter = 'brightness(2.4) saturate(0.2)';
+      else if (e.behavior === 'bomber' && e.fuseT >= 0) {
+        const t = 1 - e.fuseT / e.fuse;
+        ctx.filter = `hue-rotate(${-40 * t}deg) saturate(${1 + t})`;
       }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      // inner face plate
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, TAU); ctx.fill();
-    } else if (e.type === 'runner') {
-      // pointed runner (wolf-like)
-      const a = angleTo(this.player.x, this.player.y, e.x, e.y);
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.moveTo(r * 1.35, 0);
-      ctx.lineTo(-r * 0.6, r * 0.85);
-      ctx.lineTo(-r * 0.25, 0);
-      ctx.lineTo(-r * 0.6, -r * 0.85);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.rotate(-a);
-    } else if (e.type === 'shooter') {
-      // hex mage
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * TAU + Math.PI / 6;
-        if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
-        else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+      ctx.drawImage(img, -size / 2, -size / 2 - r * 0.25, size, size);
+      ctx.restore();
+    } else {
+      // vector fallback for types without sprites
+      let bodyColor = flashing ? '#ffffff' : (isFrozen ? '#80deea' : e.color);
+      if (e.behavior === 'bomber' && e.fuseT >= 0) {
+        const t = 1 - e.fuseT / e.fuse;
+        bodyColor = `rgb(255, ${Math.floor(80 + 100 * (1 - t))}, ${Math.floor(80 * (1 - t))})`;
       }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-    } else if (e.type === 'tank') {
-      // rounded square tank
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(-r, -r, r * 2, r * 2, 7);
-      else ctx.rect(-r, -r, r * 2, r * 2);
-      ctx.fill(); ctx.stroke();
-      // rivets
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath(); ctx.arc(-r * 0.5, -r * 0.5, 3, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(r * 0.5, -r * 0.5, 3, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(-r * 0.5, r * 0.5, 3, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(r * 0.5, r * 0.5, 3, 0, TAU); ctx.fill();
-    } else {
-      // default: slime blob
-      const squash = 1 + Math.sin(this.elapsed * 5 + e.x) * 0.07;
-      ctx.beginPath();
-      ctx.ellipse(0, 2, r * squash, r / squash, 0, 0, TAU);
-      ctx.fill(); ctx.stroke();
-      // slime highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.3)';
-      ctx.beginPath(); ctx.ellipse(-r * 0.3, -r * 0.35, r * 0.3, r * 0.2, -0.5, 0, TAU); ctx.fill();
-    }
-    ctx.shadowBlur = 0;
+      ctx.shadowColor = bodyColor; ctx.shadowBlur = e.boss ? 18 : 6;
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+      ctx.lineWidth = 2.5;
 
-    // eyes — look at player
-    if (!e.boss) {
-      const look = angleTo(e.x, e.y, this.player.x, this.player.y);
-      const ex = Math.cos(look) * 3, ey = Math.sin(look) * 3;
-      const eyeR = Math.max(2.5, r * 0.22);
-      // white
-      ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(-r * 0.32 + ex * 0.4, -r * 0.15 + ey * 0.4, eyeR, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(r * 0.32 + ex * 0.4, -r * 0.15 + ey * 0.4, eyeR, 0, TAU); ctx.fill();
-      // pupil
-      ctx.fillStyle = '#1a1a1a';
-      ctx.beginPath(); ctx.arc(-r * 0.32 + ex, -r * 0.15 + ey, eyeR * 0.5, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(r * 0.32 + ex, -r * 0.15 + ey, eyeR * 0.5, 0, TAU); ctx.fill();
-    } else {
-      // boss angry eyes
-      const look = angleTo(e.x, e.y, this.player.x, this.player.y);
-      ctx.fillStyle = '#ffeb3b';
-      ctx.shadowColor = '#ffeb3b'; ctx.shadowBlur = 10;
-      ctx.beginPath(); ctx.arc(Math.cos(look) * 10 - r * 0.3, Math.sin(look) * 8, 6, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.arc(Math.cos(look) * 10 + r * 0.3, Math.sin(look) * 8, 6, 0, TAU); ctx.fill();
+      if (e.boss) {
+        ctx.beginPath();
+        const sides = 6;
+        for (let i = 0; i < sides; i++) {
+          const ang = (i / sides) * TAU + this.elapsed * 0.4;
+          const rr = r * (1 + 0.07 * Math.sin(this.elapsed * 3 + i));
+          if (i === 0) ctx.moveTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+          else ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+        }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, TAU); ctx.fill();
+      } else if (e.type === 'tank') {
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-r, -r, r * 2, r * 2, 7);
+        else ctx.rect(-r, -r, r * 2, r * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].forEach(([ox, oy]) => {
+          ctx.beginPath(); ctx.arc(r * ox, r * oy, 3, 0, TAU); ctx.fill();
+        });
+      } else if (e.type === 'charger') {
+        const look = angleTo(this.player.x, this.player.y, e.x, e.y);
+        ctx.rotate(look);
+        ctx.beginPath();
+        ctx.moveTo(r * 1.3, 0);
+        ctx.lineTo(-r * 0.7, r * 0.9);
+        ctx.lineTo(-r * 0.3, 0);
+        ctx.lineTo(-r * 0.7, -r * 0.9);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.rotate(-look);
+      } else {
+        // generic blob (bomber/splitter/spinner/other)
+        const squash = 1 + Math.sin(this.elapsed * 5 + e.x) * 0.07;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, r * squash, r / squash, 0, 0, TAU);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.beginPath(); ctx.ellipse(-r * 0.3, -r * 0.35, r * 0.3, r * 0.2, -0.5, 0, TAU); ctx.fill();
+      }
       ctx.shadowBlur = 0;
+
+      // eyes
+      if (!e.boss) {
+        const look = angleTo(e.x, e.y, this.player.x, this.player.y);
+        const ex = Math.cos(look) * 3, ey = Math.sin(look) * 3;
+        const eyeR = Math.max(2.5, r * 0.22);
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(-r * 0.32 + ex * 0.4, -r * 0.15 + ey * 0.4, eyeR, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(r * 0.32 + ex * 0.4, -r * 0.15 + ey * 0.4, eyeR, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#1a1a1a';
+        ctx.beginPath(); ctx.arc(-r * 0.32 + ex, -r * 0.15 + ey, eyeR * 0.5, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(r * 0.32 + ex, -r * 0.15 + ey, eyeR * 0.5, 0, TAU); ctx.fill();
+      } else {
+        const look = angleTo(e.x, e.y, this.player.x, this.player.y);
+        ctx.fillStyle = '#ffeb3b';
+        ctx.shadowColor = '#ffeb3b'; ctx.shadowBlur = 10;
+        ctx.beginPath(); ctx.arc(Math.cos(look) * 10 - r * 0.3, Math.sin(look) * 8, 6, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(Math.cos(look) * 10 + r * 0.3, Math.sin(look) * 8, 6, 0, TAU); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
     }
 
-    // charger windup ring
+    // charger windup ring (always, over sprite)
     if (e.behavior === 'charger' && e.windupT > 0 && !e.charging) {
       ctx.strokeStyle = '#ffd54f';
       ctx.lineWidth = 3;
@@ -1701,20 +1720,20 @@ const Game = {
     ctx.restore();
   },
 
-  // ---------- player visual (little archer) ----------
+  // ---------- player visual (sprite archer) ----------
   _drawPlayer(ctx, p) {
     ctx.save();
     ctx.translate(p.x, p.y);
 
     // shadow
     ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.beginPath(); ctx.ellipse(0, p.r * 0.75, p.r * 0.9, p.r * 0.35, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, p.r * 0.8, p.r * 0.95, p.r * 0.38, 0, 0, TAU); ctx.fill();
 
     // dash ghost trail
     if (p.dashTime > 0) {
-      ctx.globalAlpha = 0.35;
+      ctx.globalAlpha = 0.3;
       ctx.fillStyle = p.heroColor;
-      ctx.beginPath(); ctx.arc(0, 0, p.r + 7, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, p.r + 8, 0, TAU); ctx.fill();
       ctx.globalAlpha = 1;
     }
 
@@ -1722,55 +1741,28 @@ const Game = {
     const blink = p.invuln > 0 && Math.floor(this.elapsed * 20) % 2 === 0;
     if (blink) ctx.globalAlpha = 0.45;
 
-    const bodyColor = p.hurtFlash > 0 ? '#ffffff' : p.heroColor;
-
-    // body (rounded)
-    ctx.shadowColor = bodyColor; ctx.shadowBlur = 12;
-    ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(0, 0, p.r, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // hood highlight
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.beginPath(); ctx.ellipse(-p.r * 0.25, -p.r * 0.35, p.r * 0.45, p.r * 0.3, -0.5, 0, TAU); ctx.fill();
-
-    // bow arm in facing direction
-    ctx.save();
-    ctx.rotate(p.facing);
-    // bow (arc)
-    ctx.strokeStyle = '#8d6e63';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(p.r + 4, 0, p.r * 0.9, -Math.PI * 0.55, Math.PI * 0.55);
-    ctx.stroke();
-    // bowstring
-    ctx.strokeStyle = '#efebe9';
-    ctx.lineWidth = 1.5;
-    const bx1 = p.r + 4 + Math.cos(-Math.PI * 0.55) * p.r * 0.9;
-    const by1 = Math.sin(-Math.PI * 0.55) * p.r * 0.9;
-    const bx2 = p.r + 4 + Math.cos(Math.PI * 0.55) * p.r * 0.9;
-    const by2 = Math.sin(Math.PI * 0.55) * p.r * 0.9;
-    ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
-    // nocked arrow (pulls back when firing)
-    const pull = p.fireCd > 0.1 ? 0 : 3;
-    ctx.strokeStyle = '#d7ccc8';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-4 - pull, 0); ctx.lineTo(p.r + 2, 0); ctx.stroke();
-    ctx.fillStyle = '#eceff1';
-    ctx.beginPath(); ctx.moveTo(p.r + 6, 0); ctx.lineTo(p.r + 1, -3.5); ctx.lineTo(p.r + 1, 3.5); ctx.closePath(); ctx.fill();
-    ctx.restore();
-
-    // eyes
-    ctx.fillStyle = '#fff';
-    const ey = -4;
-    ctx.beginPath(); ctx.arc(Math.cos(p.facing) * 4 - 4, Math.sin(p.facing) * 4 + ey, 3.5, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(Math.cos(p.facing) * 4 + 4, Math.sin(p.facing) * 4 + ey, 3.5, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#1a1a1a';
-    const px2 = Math.cos(p.facing) * 2, py2 = Math.sin(p.facing) * 2;
-    ctx.beginPath(); ctx.arc(Math.cos(p.facing) * 4 - 4 + px2, Math.sin(p.facing) * 4 + ey + py2, 1.8, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(Math.cos(p.facing) * 4 + 4 + px2, Math.sin(p.facing) * 4 + ey + py2, 1.8, 0, TAU); ctx.fill();
+    const img = this.sprites.player;
+    const flip = Math.cos(p.facing) < -0.05;
+    const size = p.r * 3.1; // sprite bigger than hitbox
+    if (img && img.complete && img.naturalWidth) {
+      ctx.save();
+      if (flip) ctx.scale(-1, 1);
+      if (p.hurtFlash > 0) ctx.filter = 'brightness(2.2) saturate(0.3)';
+      ctx.drawImage(img, -size / 2, -size / 2 - p.r * 0.35, size, size);
+      ctx.restore();
+    } else {
+      // fallback vector archer
+      const bodyColor = p.hurtFlash > 0 ? '#ffffff' : p.heroColor;
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, p.r, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.save();
+      ctx.rotate(p.facing);
+      ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(p.r + 4, 0, p.r * 0.9, -Math.PI * 0.55, Math.PI * 0.55); ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.globalAlpha = 1;
     ctx.restore();

@@ -97,9 +97,10 @@ const UI = {
       const card = document.createElement('div');
       card.className = 'hero-card' + (selected === h.id ? ' selected' : '');
       card.style.setProperty('--hc', h.color);
+      const portrait = `assets/hero_${h.id}.jpg`;
       card.innerHTML = `
         <div class="hero-top">
-          <div class="hero-avatar" style="background:${h.color}"></div>
+          <div class="hero-avatar" style="background:${h.color}"><img src="${portrait}" alt="${h.name}" onerror="this.style.display='none'"></div>
           <div class="hero-info">
             <div class="hero-name">${h.name}</div>
             <div class="hero-desc">${h.desc}</div>

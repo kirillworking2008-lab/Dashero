@@ -54,13 +54,10 @@ echo "    base.apk: $(stat -c%s "$BUILD/base.apk") bytes"
 
 echo "==> [3/6] Package assets (game files under assets/)"
 cp "$BUILD/base.apk" "$BUILD/unsigned.apk"
-# WebView loads file:///android_asset/... → files must live under assets/
-(cd "$GAME" && zip -qr "$BUILD/unsigned.apk" . -x '*.map' -x '*.tgz' -x '.*' \
-  && zip -q "$BUILD/unsigned.apk" -d 'index.html' 'css/*' 'js/*' 2>/dev/null || true)
-# re-add under assets/ prefix
+# WebView loads file:///android_asset/index.html → whole game lives under assets/
+rm -rf "$BUILD/pkg"
 mkdir -p "$BUILD/pkg/assets"
 cp -r "$GAME"/. "$BUILD/pkg/assets/"
-rm -f "$BUILD/pkg/assets"/*.tgz 2>/dev/null || true
 (cd "$BUILD/pkg" && zip -qr "$BUILD/unsigned.apk" assets)
 # add dex at root
 (cd "$BUILD/apk" && zip -q "$BUILD/unsigned.apk" classes.dex)
