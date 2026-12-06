@@ -168,7 +168,7 @@ const Game = {
 
     this.player = {
       x: this.floor.x + this.floor.w / 2, y: this.floor.y + this.floor.h / 2,
-      r: 16,
+      r: 40,
       hp: base.maxHp, maxHp: base.maxHp,
       ...base,
       facing: -Math.PI / 2,
@@ -1992,69 +1992,62 @@ const Game = {
     }
 
     // ---------- BACK ARM + BOW ----------
+    // bow hand is forward of shoulder at roughly shoulder height
+    const bowHandX = upperArmL + foreArmL * 0.55;
+    const bowHandY = shoulderY + breathe * 0.3 + p.r * 0.15;
+
     ctx.save();
     ctx.translate(-shoulderW, shoulderY + breathe * 0.3);
-    ctx.rotate(bowTilt * 0.35);
-    const elbowBX = upperArmL * 0.8;
-    const elbowBY = p.r * 0.25;
-    const armRotB = Math.atan2(elbowBY, elbowBX);
+    // aim arm part from shoulder toward bow hand
+    const dxB = bowHandX - (-shoulderW);
+    const dyB = bowHandY - (shoulderY + breathe * 0.3);
+    // arm image points down (+Y); rotate(α) maps (0,1)→(-sinα, cosα) so α=atan2(-dx,dy)
+    const armRotB = Math.atan2(-dxB, dyB);
+    const armLenB = Math.hypot(dxB, dyB) * 1.05;
     if (!drawPart(partArm, 0, 0,
-        p.r * 0.85, upperArmL + foreArmL,
-        armRotB - Math.PI / 2 + Math.PI * 0.15,
+        p.r * 1.15, armLenB,
+        armRotB,
         { darken: 0.72 })) {
-      // vector fallback arm
       ctx.strokeStyle = outline; ctx.lineWidth = p.r * 0.36; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(elbowBX, elbowBY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(dxB, dyB); ctx.stroke();
       ctx.strokeStyle = this._shade(col, -0.38); ctx.lineWidth = p.r * 0.28;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(elbowBX, elbowBY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(dxB, dyB); ctx.stroke();
     }
+    ctx.restore();
 
-    const bowHandX = elbowBX + foreArmL * 0.55;
-    const bowHandY = elbowBY + foreArmL * 0.2;
-    // glove dot
-    ctx.fillStyle = leather;
-    ctx.strokeStyle = outline; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(bowHandX, bowHandY, p.r * 0.18, 0, TAU);
-    ctx.fill(); ctx.stroke();
-
-    // bow at hand — rotate with aim
-    if (!drawPart(S.part_bow, bowHandX, bowHandY,
-        p.r * 1.5, p.r * 2.6,
-        bowTilt,
-        { center: true, hurt })) {
-      // vector bow fallback
-      ctx.save();
-      ctx.translate(bowHandX, bowHandY);
-      ctx.rotate(bowTilt);
+    // bow held at bow hand — vertical, grip at center of image, rotates with aim
+    // bow image is vertical (top tip up, bottom tip down), string on right
+    ctx.save();
+    ctx.translate(bowHandX, bowHandY);
+    ctx.rotate(bowTilt * 0.35);
+    const bowW = p.r * 1.15;
+    const bowH = p.r * 2.5;
+    if (!drawPart(S.part_bow, 0, 0, bowW, bowH, 0, { center: true, hurt, flipX: true })) {
       this._drawBow(ctx, p, col, hurt, { light: col, dark: col, gold, goldDark, leather, outline, metal: '#b0bec5' });
+    } else if (drawPull > 0.12) {
+      // nocked arrow horizontal through grip when drawing
+      ctx.save();
+      ctx.rotate(0);
+      const nockX = -drawPull * p.r * 0.85;
+      ctx.strokeStyle = '#d7ccc8'; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(nockX - p.r * 0.25, 0);
+      ctx.lineTo(p.r * 0.55, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#eceff1';
+      ctx.beginPath();
+      ctx.moveTo(p.r * 0.8, 0);
+      ctx.lineTo(p.r * 0.45, -p.r * 0.16);
+      ctx.lineTo(p.r * 0.45, p.r * 0.16);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(nockX - p.r * 0.25, 0);
+      ctx.lineTo(nockX - p.r * 0.5, -p.r * 0.18);
+      ctx.lineTo(nockX - p.r * 0.35, 0);
+      ctx.lineTo(nockX - p.r * 0.5, p.r * 0.18);
+      ctx.closePath(); ctx.fill();
       ctx.restore();
-    } else {
-      // string pull overlay: nocked arrow when drawPull
-      if (drawPull > 0.12) {
-        ctx.save();
-        ctx.translate(bowHandX, bowHandY);
-        ctx.rotate(bowTilt);
-        const nockX = -drawPull * p.r * 0.7;
-        ctx.strokeStyle = '#d7ccc8'; ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(nockX - p.r * 0.3, 0);
-        ctx.lineTo(p.r * 0.7, 0);
-        ctx.stroke();
-        ctx.fillStyle = '#eceff1';
-        ctx.beginPath();
-        ctx.moveTo(p.r * 0.95, 0);
-        ctx.lineTo(p.r * 0.6, -p.r * 0.18);
-        ctx.lineTo(p.r * 0.6, p.r * 0.18);
-        ctx.closePath(); ctx.fill();
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.moveTo(nockX - p.r * 0.3, 0);
-        ctx.lineTo(nockX - p.r * 0.55, -p.r * 0.2);
-        ctx.lineTo(nockX - p.r * 0.4, 0);
-        ctx.lineTo(nockX - p.r * 0.55, p.r * 0.2);
-        ctx.closePath(); ctx.fill();
-        ctx.restore();
-      }
     }
     ctx.restore();
 
@@ -2175,46 +2168,31 @@ const Game = {
     }
 
     // ---------- FRONT ARM (draws string) ----------
-    const armSwing = moving ? Math.sin(phB) * 0.25 : 0;
+    // drawing hand sits near bow grip, pulled back when drawPull high
+    const handX = bowHandX - drawPull * p.r * 0.85 - p.r * 0.05;
+    const handY = bowHandY + p.r * 0.05;
+    const armSwing = moving ? Math.sin(phB) * 0.15 : 0;
+
     ctx.save();
     ctx.translate(shoulderW, shoulderY + breathe * 0.3);
-    ctx.rotate(bowTilt * 0.4 + armSwing);
-
-    const handTX = p.r * (0.1 + drawPull * 0.05) - upperArmL * 0.15;
-    const handTY = p.r * 0.6 - drawPull * p.r * 0.28;
-    const elbowFX = upperArmL * 0.5;
-    const elbowFY = p.r * 0.48;
-    const armRotF = Math.atan2(elbowFY - 0, elbowFX - 0);
-    const armLenF = Math.hypot(handTX + elbowFX * 0.3, handTY);
-
+    ctx.rotate(armSwing);
+    const dxF = handX - shoulderW;
+    const dyF = handY - (shoulderY + breathe * 0.3);
+    const armRotF = Math.atan2(-dxF, dyF);
+    const armLenF = Math.hypot(dxF, dyF) * 1.08;
     if (!drawPart(partArm, 0, 0,
-        p.r * 0.85, armLenF * 0.95,
-        armRotF - Math.PI / 2 + 0.35,
+        p.r * 1.15, armLenF,
+        armRotF,
         { hurt })) {
       ctx.strokeStyle = outline; ctx.lineWidth = p.r * 0.36; ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(elbowFX, elbowFY, handTX + elbowFX * 0.3, handTY);
+      ctx.quadraticCurveTo(dxF * 0.5, dyF * 0.7, dxF, dyF);
       ctx.stroke();
       ctx.strokeStyle = col; ctx.lineWidth = p.r * 0.28;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(elbowFX, elbowFY, handTX + elbowFX * 0.3, handTY);
-      ctx.stroke();
-    }
-
-    const handX = handTX + elbowFX * 0.3;
-    const handY = handTY;
-    // drawing glove
-    ctx.fillStyle = leather;
-    ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(handX, handY, p.r * 0.19, 0, TAU);
-    ctx.fill(); ctx.stroke();
-    if (drawPull > 0.15) {
-      ctx.strokeStyle = leatherDark; ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(handX, handY);
-      ctx.lineTo(handX - p.r * 0.18, handY - p.r * 0.05);
+      ctx.quadraticCurveTo(dxF * 0.5, dyF * 0.7, dxF, dyF);
       ctx.stroke();
     }
     ctx.restore();

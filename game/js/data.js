@@ -64,22 +64,22 @@ const DATA = (() => {
   // ---------- ENEMIES ----------
   // type definitions; hp/dmg scale with room number
   const ENEMIES = {
-    slime:   { hp: 30,  dmg: 10, speed: 55,  r: 16, xp: 3,  color: '#66bb6a', behavior: 'chase' },
-    runner:  { hp: 22,  dmg: 8,  speed: 110, r: 13, xp: 3,  color: '#ffa726', behavior: 'chase' },
-    shooter: { hp: 26,  dmg: 9,  speed: 45,  r: 15, xp: 4,  color: '#ef5350', behavior: 'shoot', fireRate: 1.6, projSpeed: 240 },
-    tank:    { hp: 80,  dmg: 14, speed: 35,  r: 24, xp: 7,  color: '#5c6bc0', behavior: 'chase' },
-    bomber:  { hp: 20,  dmg: 25, speed: 75,  r: 14, xp: 5,  color: '#ec407a', behavior: 'bomber', fuse: 1.1, blastR: 70 },
-    splitter:{ hp: 40,  dmg: 9,  speed: 50,  r: 18, xp: 5,  color: '#26a69a', behavior: 'split', spawn: 'slime', spawnCount: 2 },
-    spinner: { hp: 34,  dmg: 11, speed: 40,  r: 16, xp: 6,  color: '#7e57c2', behavior: 'shoot', fireRate: 2.4, projSpeed: 200, radial: true },
-    charger: { hp: 55,  dmg: 18, speed: 40,  r: 19, xp: 7,  color: '#d4e157', behavior: 'charger', windup: 0.7, chargeSpeed: 340 },
+    slime:   { hp: 30,  dmg: 10, speed: 55,  r: 40, xp: 3,  color: '#66bb6a', behavior: 'chase' },
+    runner:  { hp: 22,  dmg: 8,  speed: 110, r: 32, xp: 3,  color: '#ffa726', behavior: 'chase' },
+    shooter: { hp: 26,  dmg: 9,  speed: 45,  r: 37, xp: 4,  color: '#ef5350', behavior: 'shoot', fireRate: 1.6, projSpeed: 240 },
+    tank:    { hp: 80,  dmg: 14, speed: 35,  r: 60, xp: 7,  color: '#5c6bc0', behavior: 'chase' },
+    bomber:  { hp: 20,  dmg: 25, speed: 75,  r: 35, xp: 5,  color: '#ec407a', behavior: 'bomber', fuse: 1.1, blastR: 175 },
+    splitter:{ hp: 40,  dmg: 9,  speed: 50,  r: 45, xp: 5,  color: '#26a69a', behavior: 'split', spawn: 'slime', spawnCount: 2 },
+    spinner: { hp: 34,  dmg: 11, speed: 40,  r: 40, xp: 6,  color: '#7e57c2', behavior: 'shoot', fireRate: 2.4, projSpeed: 200, radial: true },
+    charger: { hp: 55,  dmg: 18, speed: 40,  r: 47, xp: 7,  color: '#d4e157', behavior: 'charger', windup: 0.7, chargeSpeed: 340 },
   };
 
   const BOSSES = {
-    golem:  { hp: 900,  dmg: 22, speed: 32, r: 46, xp: 60, color: '#8d6e63',
+    golem:  { hp: 900,  dmg: 22, speed: 32, r: 115, xp: 60, color: '#8d6e63',
               behavior: 'bossGolem', name: 'Каменный Голем' },
-    wraith: { hp: 750,  dmg: 18, speed: 55, r: 40, xp: 60, color: '#78909c',
+    wraith: { hp: 750,  dmg: 18, speed: 55, r: 100, xp: 60, color: '#78909c',
               behavior: 'bossWraith', name: 'Призрак' },
-    hive:   { hp: 1100, dmg: 16, speed: 28, r: 52, xp: 70, color: '#fdd835',
+    hive:   { hp: 1100, dmg: 16, speed: 28, r: 130, xp: 70, color: '#fdd835',
               behavior: 'bossHive', name: 'Улей' },
   };
 
