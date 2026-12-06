@@ -65,6 +65,11 @@ const Game = {
       part_arm: 'assets/part_arm.png',
       part_leg: 'assets/part_leg.png',
       part_bow: 'assets/part_bow.png',
+      part_head_back: 'assets/part_head_back.png',
+      part_head_side: 'assets/part_head_side.png',
+      part_torso_side: 'assets/part_torso_side.png',
+      part_leg_side: 'assets/part_leg_side.png',
+      part_arm_side: 'assets/part_arm_side.png',
     };
     for (const [key, src] of Object.entries(paths)) {
       const img = new Image();
@@ -1824,6 +1829,30 @@ const Game = {
     const S = this.sprites;
     const hasParts = S.part_head && S.part_head.complete && S.part_head.naturalWidth;
 
+    // view direction: front / back / side (based on facing angle)
+    // face: 0=right, PI/2=down(toward cam), PI=left, -PI/2=up(away)
+    const dirX = Math.cos(face);
+    const dirY = Math.sin(face);
+    const absX = Math.abs(dirX);
+    const absY = Math.abs(dirY);
+    // dominant axis decides view
+    let view = 'front'; // 'front' | 'back' | 'side'
+    if (absY > absX) {
+      view = dirY >= 0 ? 'front' : 'back'; // down=front, up=back
+    } else {
+      view = 'side';
+    }
+    const sideFaceRight = dirX >= 0; // side parts drawn facing right by default
+    // pick parts for current view
+    const partHead = view === 'back' ? (S.part_head_back || S.part_head)
+      : view === 'side' ? (S.part_head_side || S.part_head)
+      : S.part_head;
+    const partTorso = view === 'side' ? (S.part_torso_side || S.part_torso) : S.part_torso;
+    const partLeg = view === 'side' ? (S.part_leg_side || S.part_leg) : S.part_leg;
+    const partArm = view === 'side' ? (S.part_arm_side || S.part_arm) : S.part_arm;
+    // for side view: flip whole body when facing left so profile points left
+    const sideFlip = view === 'side' && !sideFaceRight;
+
     ctx.save();
     ctx.translate(p.x, p.y);
 
@@ -1955,7 +1984,7 @@ const Game = {
 
     // ---------- BACK LEG ----------
     const legB = solveLeg(-hipW * 0.35, swingB, liftB);
-    if (!drawPart(S.part_leg, legB.hipX, legB.hipY,
+    if (!drawPart(partLeg, legB.hipX, legB.hipY,
         p.r * 1.05, (thighL + shinL) * 1.05,
         legB.thighAng - Math.PI / 2,
         { darken: 0.68 })) {
@@ -1969,7 +1998,7 @@ const Game = {
     const elbowBX = upperArmL * 0.8;
     const elbowBY = p.r * 0.25;
     const armRotB = Math.atan2(elbowBY, elbowBX);
-    if (!drawPart(S.part_arm, 0, 0,
+    if (!drawPart(partArm, 0, 0,
         p.r * 0.85, upperArmL + foreArmL,
         armRotB - Math.PI / 2 + Math.PI * 0.15,
         { darken: 0.72 })) {
@@ -2029,9 +2058,13 @@ const Game = {
     }
     ctx.restore();
 
-    // ---------- QUIVER (vector accessory) ----------
+    // ---------- QUIVER (vector accessory) — skip here for back view (drawn after torso) ----------
+    if (view !== 'back') {
     ctx.save();
-    ctx.translate(-p.r * 0.42, shoulderY + breathe * 0.3 + p.r * 0.1);
+    // quiver position: side = far shoulder, front = left hip
+    const qvx = view === 'side' ? -p.r * 0.35 : -p.r * 0.42;
+    const qvy = shoulderY + breathe * 0.3 + p.r * 0.1;
+    ctx.translate(qvx, qvy);
     ctx.rotate(-0.35 + (moving ? Math.sin(phA) * 0.1 : 0));
     ctx.fillStyle = leather;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
@@ -2054,12 +2087,13 @@ const Game = {
       ctx.closePath(); ctx.fill();
     }
     ctx.restore();
+    } // end if view !== 'back'
 
     // ---------- TORSO (generated part) ----------
     const torsoW = bodyW * 1.15;
     const torsoH = (hipY - shoulderY) * 1.1;
     const torsoCY = (hipY + shoulderY) / 2 + breathe * 0.3;
-    if (!drawPart(S.part_torso, 0, torsoCY, torsoW, torsoH, 0, { center: true, hurt })) {
+    if (!drawPart(partTorso, 0, torsoCY, torsoW, torsoH, 0, { center: true, hurt })) {
       // vector torso fallback
       ctx.save();
       ctx.translate(0, hipY + breathe * 0.3);
@@ -2096,9 +2130,44 @@ const Game = {
       ctx.restore();
     }
 
+    // ---------- BACK VIEW: quiver on top of torso (visible from behind) ----------
+    if (view === 'back') {
+      ctx.save();
+      ctx.translate(p.r * 0.05, shoulderY + breathe * 0.3 + p.r * 0.08);
+      ctx.rotate(0.08);
+      ctx.fillStyle = leather;
+      ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(-p.r * 0.2, -p.r * 0.15, p.r * 0.4, p.r * 1.0, p.r * 0.12);
+      else ctx.rect(-p.r * 0.2, -p.r * 0.15, p.r * 0.4, p.r * 1.0);
+      ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = goldDark; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(-p.r * 0.2, p.r * 0.15); ctx.lineTo(p.r * 0.2, p.r * 0.15); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-p.r * 0.2, p.r * 0.55); ctx.lineTo(p.r * 0.2, p.r * 0.55); ctx.stroke();
+      for (let i = -1; i <= 1; i++) {
+        const ax = i * p.r * 0.13;
+        ctx.strokeStyle = '#d7ccc8'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(ax, p.r * 0.0); ctx.lineTo(ax + i * 2, -p.r * 0.55); ctx.stroke();
+        ctx.fillStyle = i === 0 ? col : gold;
+        ctx.beginPath();
+        ctx.moveTo(ax + i * 2, -p.r * 0.55);
+        ctx.lineTo(ax + i * 2 - 6, -p.r * 0.72);
+        ctx.lineTo(ax + i * 2 + 1, -p.r * 0.6);
+        ctx.closePath(); ctx.fill();
+      }
+      // strap across back
+      ctx.strokeStyle = leatherDark || leather;
+      ctx.lineWidth = p.r * 0.1;
+      ctx.beginPath();
+      ctx.moveTo(-p.r * 0.35, shoulderY - hipY + p.r * 0.15);
+      ctx.lineTo(p.r * 0.3, -p.r * 0.1);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // ---------- FRONT LEG ----------
     const legA = solveLeg(hipW * 0.55, swingA, liftA);
-    if (!drawPart(S.part_leg, legA.hipX, legA.hipY + p.r * 0.1,
+    if (!drawPart(partLeg, legA.hipX, legA.hipY + p.r * 0.1,
         p.r * 1.05, (thighL + shinL) * 1.05,
         legA.thighAng - Math.PI / 2,
         { hurt })) {
@@ -2118,7 +2187,7 @@ const Game = {
     const armRotF = Math.atan2(elbowFY - 0, elbowFX - 0);
     const armLenF = Math.hypot(handTX + elbowFX * 0.3, handTY);
 
-    if (!drawPart(S.part_arm, 0, 0,
+    if (!drawPart(partArm, 0, 0,
         p.r * 0.85, armLenF * 0.95,
         armRotF - Math.PI / 2 + 0.35,
         { hurt })) {
@@ -2153,7 +2222,7 @@ const Game = {
     // ---------- HEAD (generated part) ----------
     const headW = headR * 2.4;
     const headH = headR * 2.4;
-    if (!drawPart(S.part_head, 0, headY + breathe * 0.5 + headR * 0.15,
+    if (!drawPart(partHead, 0, headY + breathe * 0.5 + headR * 0.15,
         headW, headH,
         bowTilt * 0.18,
         { center: true, hurt })) {
