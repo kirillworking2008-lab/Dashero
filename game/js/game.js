@@ -1796,7 +1796,7 @@ const Game = {
     ctx.restore();
   },
 
-  // ---------- player visual: premium articulated rig ----------
+  // ---------- player visual: full skeleton (2 legs, 2 arms, joints) ----------
   _drawPlayer(ctx, p) {
     if (!p.anim) p.anim = { phase: 0, lean: 0, bob: 0, stretch: 0, recoil: 0, hitSquash: 0 };
     const anim = p.anim;
@@ -1813,31 +1813,30 @@ const Game = {
     const face = p.facing;
     const flip = Math.cos(face) < -0.05;
     const hurt = p.hurtFlash > 0;
-
     const aim = Math.sin(face);
     const aimX = Math.cos(face);
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // ground shadow — soft two-layer
+    // soft ground shadow
     const shA = 0.38 - anim.bob * 0.025;
     const shScale = persp * (1 - anim.bob * 0.02);
-    const shG = ctx.createRadialGradient(0, p.r * 0.85, 2, 0, p.r * 0.85, p.r * 1.1 * shScale);
+    const shG = ctx.createRadialGradient(0, p.r * 0.85, 2, 0, p.r * 0.85, p.r * 1.15 * shScale);
     shG.addColorStop(0, `rgba(0,0,0,${Math.max(0.12, shA)})`);
     shG.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = shG;
     ctx.beginPath();
-    ctx.ellipse(0, p.r * 0.85, p.r * 1.05 * shScale, p.r * 0.4 * shScale, 0, 0, TAU);
+    ctx.ellipse(0, p.r * 0.85, p.r * 1.1 * shScale, p.r * 0.42 * shScale, 0, 0, TAU);
     ctx.fill();
 
-    // dash afterimage (double ghost)
+    // dash ghosts
     if (p.dashTime > 0) {
       for (let g = 1; g <= 2; g++) {
         ctx.globalAlpha = 0.14 / g;
         ctx.fillStyle = p.heroColor;
         ctx.beginPath();
-        ctx.ellipse(-Math.cos(face) * g * 10, bob - p.r - Math.sin(face) * g * 6, p.r * 0.85, p.r * 1.1, 0, 0, TAU);
+        ctx.ellipse(-Math.cos(face) * g * 12, bob - p.r - Math.sin(face) * g * 7, p.r * 0.85, p.r * 1.1, 0, 0, TAU);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -1849,7 +1848,7 @@ const Game = {
     // body transform
     ctx.translate(0, bob);
     const leanDraw = anim.lean + (p.dashTime > 0 ? p.dashDy * 0.2 : 0);
-    ctx.rotate(leanDraw * 0.6);
+    ctx.rotate(leanDraw * 0.55);
     ctx.scale(sx, sy);
     if (flip) ctx.scale(-1, 1);
 
@@ -1866,8 +1865,6 @@ const Game = {
     const leatherDark = '#4e342e';
     const metal = '#b0bec5';
     const metalDark = '#78909c';
-
-    // gradient helper for cloth
     const clothGrad = (x0, y0, x1, y1) => {
       const g = ctx.createLinearGradient(x0, y0, x1, y1);
       g.addColorStop(0, light);
@@ -1876,126 +1873,151 @@ const Game = {
       return g;
     };
 
-    // ---- dimensions ----
-    const H = p.r * 2.35;
-    const hipY = -H * 0.40;
+    // ============ SKELETON METRICS ============
+    const H = p.r * 2.4;
+    const hipY = -H * 0.40;           // hip center
     const shoulderY = -H * 0.70;
     const headY = -H * 0.90;
     const headR = p.r * 0.56;
     const bodyW = p.r * 1.0;
+    const hipW = p.r * 0.30;          // hip joint half-width → TWO legs
+    const shoulderW = p.r * 0.38;     // shoulder joint half-width → TWO arms
+    const thighL = H * 0.22;
+    const shinL = H * 0.20;
+    const upperArmL = p.r * 0.72;
+    const foreArmL = p.r * 0.68;
 
     const stride = moving ? 1 : 0;
-    const legSwing = Math.sin(walk * 2) * 0.58 * stride;
-    const legLift = Math.max(0, Math.sin(walk * 2)) * 5 * stride;
-    const legLiftB = Math.max(0, Math.sin(walk * 2 + Math.PI)) * 5 * stride;
     const breathe = Math.sin(walk) * 1.3 * (1 - stride);
     const bowTilt = aim * 0.9 * (flip ? -1 : 1);
     const drawPull = clamp(1 - p.fireCd * 6, 0, 1);
 
-    // ============ LEGS ============
-    const drawLeg = (swing, lift, back) => {
-      const kneeX = Math.sin(swing) * H * 0.24;
-      const footX = Math.sin(swing) * H * 0.4;
-      const footY = -lift;
-      const legCol = back ? deeper : dark;
-      const bootCol = back ? leatherDark : leather;
+    // walk phases: legs opposite, arms opposite to legs
+    const phA = walk * 2;             // front leg phase
+    const phB = walk * 2 + Math.PI;   // back leg phase
+    const swingA = Math.sin(phA) * 0.7 * stride;
+    const swingB = Math.sin(phB) * 0.7 * stride;
+    const liftA = Math.max(0, Math.sin(phA)) * 7 * stride;
+    const liftB = Math.max(0, Math.sin(phB)) * 7 * stride;
 
-      // thigh + shin
+    // solve leg IK-ish: hip → knee → foot
+    const solveLeg = (hipX, swing, lift) => {
+      // thigh angle: rest = straight down (PI/2 in screen), swing rotates forward/back
+      const thighAng = Math.PI / 2 + swing; // 0=right, PI/2=down, PI=left
+      const kneeX = hipX + Math.cos(thighAng) * thighL;
+      const kneeY = hipY + Math.sin(thighAng) * thighL;
+      // shin: bend knee when leg is lifting (swing forward)
+      const kneeBend = Math.max(0, -Math.sin(swing)) * 0.55 + (lift / 7) * 0.4;
+      const shinAng = thighAng + kneeBend * (swing >= 0 ? 1 : -1) * 0.7;
+      const footX = kneeX + Math.cos(shinAng) * shinL;
+      const footY = kneeY + Math.sin(shinAng) * shinL - lift;
+      return { hipX, hipY, kneeX, kneeY, footX, footY };
+    };
+
+    const drawLimb = (a, b, c, w, color, withKnee) => {
+      // outline pass
       ctx.strokeStyle = outline;
-      ctx.lineWidth = p.r * 0.5;
+      ctx.lineWidth = w + 4;
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, hipY);
-      ctx.quadraticCurveTo(kneeX * 0.6, hipY * 0.5, kneeX, hipY * 0.18);
-      ctx.lineTo(footX, footY - p.r * 0.1);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
       ctx.stroke();
-      // cloth leg
-      ctx.strokeStyle = legCol;
-      ctx.lineWidth = p.r * 0.38;
+      // color pass
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
       ctx.beginPath();
-      ctx.moveTo(0, hipY);
-      ctx.quadraticCurveTo(kneeX * 0.6, hipY * 0.5, kneeX, hipY * 0.18);
-      ctx.lineTo(footX, footY - p.r * 0.1);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
       ctx.stroke();
-
-      // knee guard
-      if (!back) {
-        ctx.fillStyle = metal;
-        ctx.strokeStyle = outline; ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(kneeX * 0.75, hipY * 0.38, p.r * 0.18, 0, TAU);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = metalDark;
-        ctx.beginPath();
-        ctx.arc(kneeX * 0.75, hipY * 0.38, p.r * 0.08, 0, TAU);
-        ctx.fill();
-      }
-
-      // boot: cuff + body + sole + buckle
-      const bx = footX + 2, by = footY;
-      ctx.fillStyle = outline;
-      ctx.beginPath();
-      ctx.ellipse(bx, by, p.r * 0.38, p.r * 0.24, 0, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = bootCol;
-      ctx.beginPath();
-      ctx.ellipse(bx, by - 1, p.r * 0.34, p.r * 0.19, 0, 0, TAU);
-      ctx.fill();
-      // sole
-      ctx.fillStyle = '#3e2723';
-      ctx.beginPath();
-      ctx.ellipse(bx + 2, by + p.r * 0.08, p.r * 0.34, p.r * 0.1, 0, 0, TAU);
-      ctx.fill();
-      // cuff
-      ctx.fillStyle = back ? deeper : dark;
-      ctx.strokeStyle = outline; ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(bx - 1, by - p.r * 0.18, p.r * 0.28, p.r * 0.1, 0, 0, TAU);
-      ctx.fill(); ctx.stroke();
-      // buckle
-      if (!back) {
-        ctx.fillStyle = gold;
-        ctx.strokeStyle = goldDark; ctx.lineWidth = 1;
-        ctx.fillRect(bx + p.r * 0.05, by - p.r * 0.22, p.r * 0.16, p.r * 0.12);
-        ctx.strokeRect(bx + p.r * 0.05, by - p.r * 0.22, p.r * 0.16, p.r * 0.12);
+      // joint dots
+      if (withKnee) {
+        ctx.fillStyle = color;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(b.x, b.y, w * 0.45, 0, TAU); ctx.fill(); ctx.stroke();
       }
     };
 
-    drawLeg(-legSwing, legLiftB, true); // back
+    const drawFoot = (fx, fy, back) => {
+      ctx.fillStyle = outline;
+      ctx.beginPath(); ctx.ellipse(fx + 2, fy, p.r * 0.38, p.r * 0.24, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = back ? leatherDark : leather;
+      ctx.beginPath(); ctx.ellipse(fx + 2, fy - 1, p.r * 0.34, p.r * 0.19, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#3e2723';
+      ctx.beginPath(); ctx.ellipse(fx + 3, fy + p.r * 0.08, p.r * 0.34, p.r * 0.1, 0, 0, TAU); ctx.fill();
+      if (!back) {
+        ctx.fillStyle = gold;
+        ctx.strokeStyle = goldDark; ctx.lineWidth = 1;
+        ctx.fillRect(fx + p.r * 0.05, fy - p.r * 0.2, p.r * 0.15, p.r * 0.11);
+        ctx.strokeRect(fx + p.r * 0.05, fy - p.r * 0.2, p.r * 0.15, p.r * 0.11);
+      }
+    };
 
-    // ============ BACK ARM + BOW ============
+    // ---------- BACK LEG (drawn first, darker) ----------
+    const legB = solveLeg(-hipW * 0.35, swingB, liftB);
+    drawLimb(
+      { x: legB.hipX, y: legB.hipY },
+      { x: legB.kneeX, y: legB.kneeY },
+      { x: legB.footX, y: legB.footY - p.r * 0.12 },
+      p.r * 0.36, deeper, true
+    );
+    drawFoot(legB.footX, legB.footY, true);
+    // thigh mass
+    ctx.strokeStyle = deeper;
+    ctx.lineWidth = p.r * 0.44;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(legB.hipX, legB.hipY);
+    ctx.lineTo(legB.kneeX, legB.kneeY);
+    ctx.stroke();
+
+    // ---------- BACK ARM + BOW ----------
     ctx.save();
-    ctx.translate(0, shoulderY + breathe * 0.3);
-    ctx.rotate(bowTilt * 0.45);
-    // upper arm outline + cloth
-    ctx.strokeStyle = outline; ctx.lineWidth = p.r * 0.44; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p.r * 0.5, p.r * 0.14); ctx.stroke();
-    ctx.strokeStyle = dark; ctx.lineWidth = p.r * 0.32;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p.r * 0.5, p.r * 0.14); ctx.stroke();
+    ctx.translate(-shoulderW, shoulderY + breathe * 0.3);
+    ctx.rotate(bowTilt * 0.35);
+    // upper arm
+    const elbowBX = upperArmL * 0.85;
+    const elbowBY = p.r * 0.22;
+    drawLimb(
+      { x: 0, y: 0 },
+      { x: elbowBX, y: elbowBY },
+      { x: elbowBX + foreArmL * 0.7, y: elbowBY + foreArmL * 0.15 },
+      p.r * 0.3, dark, true
+    );
     // bracer
-    const bxp = p.r * 0.36, byp = p.r * 0.1;
     ctx.save();
-    ctx.translate(bxp, byp);
-    ctx.rotate(Math.atan2(p.r * 0.14, p.r * 0.5));
+    ctx.translate(elbowBX + foreArmL * 0.35, elbowBY + foreArmL * 0.08);
+    ctx.rotate(0.25);
     ctx.fillStyle = leather;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.3;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(-p.r * 0.14, -p.r * 0.19, p.r * 0.28, p.r * 0.38, p.r * 0.06);
-    else ctx.rect(-p.r * 0.14, -p.r * 0.19, p.r * 0.28, p.r * 0.38);
+    if (ctx.roundRect) ctx.roundRect(-p.r * 0.14, -p.r * 0.18, p.r * 0.28, p.r * 0.36, p.r * 0.06);
+    else ctx.rect(-p.r * 0.14, -p.r * 0.18, p.r * 0.28, p.r * 0.36);
     ctx.fill(); ctx.stroke();
-    // gold trim on bracer
     ctx.strokeStyle = gold; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(-p.r * 0.14, -p.r * 0.08); ctx.lineTo(p.r * 0.14, -p.r * 0.08); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-p.r * 0.14, p.r * 0.08); ctx.lineTo(p.r * 0.14, p.r * 0.08); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-p.r * 0.14, 0); ctx.lineTo(p.r * 0.14, 0); ctx.stroke();
     ctx.restore();
 
-    // bow hand
-    ctx.translate(p.r * 0.5, p.r * 0.14);
-    ctx.rotate(bowTilt * 0.55);
+    // bow hand at end of back arm
+    const bowHandX = elbowBX + foreArmL * 0.7;
+    const bowHandY = elbowBY + foreArmL * 0.15;
+    ctx.fillStyle = leather;
+    ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(bowHandX, bowHandY, p.r * 0.2, 0, TAU);
+    ctx.fill(); ctx.stroke();
+
+    // bow at hand, tilted with aim
+    ctx.save();
+    ctx.translate(bowHandX, bowHandY);
+    ctx.rotate(bowTilt * 0.65);
     this._drawBow(ctx, p, col, hurt, { light, dark, gold, goldDark, leather, outline, metal });
     ctx.restore();
+    ctx.restore();
 
-    // ============ CAPE (behind torso) ============
+    // ---------- CAPE ----------
     ctx.save();
     ctx.translate(0, hipY + breathe * 0.3);
     const flow = -aimX * 7 - (p.dashTime > 0 ? 10 : 0) - (moving ? 3 : 0);
@@ -2020,7 +2042,6 @@ const Game = {
     );
     ctx.closePath();
     ctx.fill(); ctx.stroke();
-    // cape inner highlight
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.beginPath();
     ctx.moveTo(-p.r * 0.35, -H * 0.28);
@@ -2030,27 +2051,23 @@ const Game = {
     ctx.fill();
     ctx.restore();
 
-    // ============ QUIVER on back ============
+    // ---------- QUIVER ----------
     ctx.save();
     ctx.translate(-p.r * 0.42, shoulderY + breathe * 0.3 + p.r * 0.1);
-    ctx.rotate(-0.35 + (moving ? legSwing * 0.08 : 0));
-    // quiver body
+    ctx.rotate(-0.35 + (moving ? Math.sin(phA) * 0.1 : 0));
     ctx.fillStyle = leather;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(-p.r * 0.16, -p.r * 0.1, p.r * 0.32, p.r * 0.85, p.r * 0.1);
     else ctx.rect(-p.r * 0.16, -p.r * 0.1, p.r * 0.32, p.r * 0.85);
     ctx.fill(); ctx.stroke();
-    // straps
     ctx.strokeStyle = goldDark; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(-p.r * 0.16, p.r * 0.15); ctx.lineTo(p.r * 0.16, p.r * 0.15); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(-p.r * 0.16, p.r * 0.5); ctx.lineTo(p.r * 0.16, p.r * 0.5); ctx.stroke();
-    // arrows sticking out
     for (let i = -1; i <= 1; i++) {
       const ax = i * p.r * 0.11;
       ctx.strokeStyle = '#d7ccc8'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(ax, p.r * 0.05); ctx.lineTo(ax + i * 2, -p.r * 0.45); ctx.stroke();
-      // fletching
       ctx.fillStyle = i === 0 ? col : gold;
       ctx.beginPath();
       ctx.moveTo(ax + i * 2, -p.r * 0.45);
@@ -2060,15 +2077,14 @@ const Game = {
     }
     ctx.restore();
 
-    // ============ TORSO ============
+    // ---------- TORSO ----------
     ctx.save();
     ctx.translate(0, hipY + breathe * 0.3);
     const torsoTop = shoulderY - hipY;
     const torsoH = (hipY - shoulderY) + breathe;
-
-    // torso shape
-    ctx.beginPath();
     const tw = bodyW / 2;
+
+    ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(-tw, torsoTop, bodyW, torsoH, p.r * 0.42);
     else {
       ctx.moveTo(-tw + p.r * 0.3, torsoTop);
@@ -2087,7 +2103,7 @@ const Game = {
     ctx.strokeStyle = outline; ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // tunic skirt (bottom flare)
+    // tunic skirt
     ctx.fillStyle = dark;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -2097,16 +2113,14 @@ const Game = {
     ctx.quadraticCurveTo(0, p.r * 0.42, -tw * 1.1, p.r * 0.32);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
-    // skirt gold hem
     ctx.strokeStyle = gold; ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(-tw * 1.0, p.r * 0.26);
     ctx.quadraticCurveTo(0, p.r * 0.36, tw * 1.0, p.r * 0.26);
     ctx.stroke();
 
-    // chest harness straps (X)
-    ctx.strokeStyle = leather; ctx.lineWidth = p.r * 0.16;
-    ctx.lineCap = 'round';
+    // chest harness
+    ctx.strokeStyle = leather; ctx.lineWidth = p.r * 0.16; ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-tw * 0.7, torsoTop + p.r * 0.15);
     ctx.lineTo(tw * 0.55, -p.r * 0.15);
@@ -2115,20 +2129,8 @@ const Game = {
     ctx.moveTo(tw * 0.7, torsoTop + p.r * 0.15);
     ctx.lineTo(-tw * 0.55, -p.r * 0.15);
     ctx.stroke();
-    // strap outlines
-    ctx.strokeStyle = outline; ctx.lineWidth = p.r * 0.2;
-    ctx.globalCompositeOperation = 'destination-over';
-    ctx.beginPath();
-    ctx.moveTo(-tw * 0.7, torsoTop + p.r * 0.15);
-    ctx.lineTo(tw * 0.55, -p.r * 0.15);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(tw * 0.7, torsoTop + p.r * 0.15);
-    ctx.lineTo(-tw * 0.55, -p.r * 0.15);
-    ctx.stroke();
-    ctx.globalCompositeOperation = 'source-over';
 
-    // chest emblem (diamond)
+    // emblem
     const emX = 0, emY = torsoTop + torsoH * 0.42;
     ctx.fillStyle = gold;
     ctx.strokeStyle = goldDark; ctx.lineWidth = 1.5;
@@ -2139,25 +2141,20 @@ const Game = {
     ctx.lineTo(emX - p.r * 0.13, emY);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath();
-    ctx.arc(emX - p.r * 0.04, emY - p.r * 0.05, p.r * 0.04, 0, TAU);
-    ctx.fill();
 
-    // shoulder pauldron (front side)
+    // shoulder pauldron (front)
     ctx.fillStyle = metal;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.ellipse(tw * 0.75, torsoTop + p.r * 0.1, p.r * 0.32, p.r * 0.26, 0.3, 0, TAU);
+    ctx.ellipse(shoulderW, torsoTop + p.r * 0.08, p.r * 0.34, p.r * 0.28, 0.3, 0, TAU);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = metalDark;
     ctx.beginPath();
-    ctx.ellipse(tw * 0.75, torsoTop + p.r * 0.12, p.r * 0.16, p.r * 0.12, 0.3, 0, TAU);
+    ctx.ellipse(shoulderW, torsoTop + p.r * 0.1, p.r * 0.16, p.r * 0.12, 0.3, 0, TAU);
     ctx.fill();
-    // pauldron rivet
     ctx.fillStyle = gold;
     ctx.beginPath();
-    ctx.arc(tw * 0.75, torsoTop + p.r * 0.05, p.r * 0.05, 0, TAU);
+    ctx.arc(shoulderW, torsoTop + p.r * 0.03, p.r * 0.05, 0, TAU);
     ctx.fill();
 
     // belt
@@ -2168,7 +2165,6 @@ const Game = {
     if (ctx.roundRect) ctx.roundRect(-tw * 1.02, beltY, bodyW * 1.04, p.r * 0.26, p.r * 0.06);
     else ctx.rect(-tw * 1.02, beltY, bodyW * 1.04, p.r * 0.26);
     ctx.fill(); ctx.stroke();
-    // buckle
     ctx.fillStyle = gold;
     ctx.strokeStyle = goldDark; ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -2177,19 +2173,18 @@ const Game = {
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = leatherDark;
     ctx.fillRect(-p.r * 0.05, beltY + p.r * 0.05, p.r * 0.1, p.r * 0.16);
-    // potion pouch
+    // pouch
     ctx.fillStyle = leather;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.ellipse(tw * 0.7, beltY + p.r * 0.28, p.r * 0.2, p.r * 0.22, 0.2, 0, TAU);
     ctx.fill(); ctx.stroke();
-    // potion glow
     ctx.fillStyle = '#4dd0e1';
     ctx.beginPath();
     ctx.arc(tw * 0.7, beltY + p.r * 0.3, p.r * 0.08, 0, TAU);
     ctx.fill();
 
-    // cloth shading (right side shadow)
+    // side shading
     ctx.fillStyle = 'rgba(0,0,0,0.14)';
     ctx.beginPath();
     ctx.moveTo(tw * 0.35, torsoTop + p.r * 0.2);
@@ -2199,33 +2194,82 @@ const Game = {
     ctx.closePath();
     ctx.fill();
 
+    // hip joints visible under skirt
+    ctx.fillStyle = deeper;
+    ctx.strokeStyle = outline; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(-hipW * 0.5, p.r * 0.2, p.r * 0.14, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(hipW * 0.5, p.r * 0.2, p.r * 0.14, 0, TAU); ctx.fill(); ctx.stroke();
+
     ctx.restore();
 
-    // ============ FRONT ARM (draws string) ============
-    ctx.save();
-    ctx.translate(0, shoulderY + breathe * 0.3);
-    ctx.rotate(bowTilt * 0.5 + (moving ? legSwing * 0.18 : 0));
-    const handX = p.r * (0.38 + drawPull * 0.18);
-    const handY = p.r * 0.38 - drawPull * p.r * 0.12;
-
-    // arm outline + cloth
-    ctx.strokeStyle = outline; ctx.lineWidth = p.r * 0.46; ctx.lineCap = 'round';
+    // ---------- FRONT LEG (after torso so it's in front) ----------
+    const legA = solveLeg(hipW * 0.55, swingA, liftA);
+    // thigh mass first
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = p.r * 0.5;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(p.r * 0.3, p.r * 0.42, handX, handY);
+    ctx.moveTo(legA.hipX, legA.hipY + p.r * 0.15);
+    ctx.lineTo(legA.kneeX, legA.kneeY);
+    ctx.lineTo(legA.footX, legA.footY - p.r * 0.12);
     ctx.stroke();
-    ctx.strokeStyle = col;
-    ctx.lineWidth = p.r * 0.34;
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = p.r * 0.38;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(p.r * 0.3, p.r * 0.42, handX, handY);
+    ctx.moveTo(legA.hipX, legA.hipY + p.r * 0.15);
+    ctx.lineTo(legA.kneeX, legA.kneeY);
     ctx.stroke();
+    // shin
+    ctx.strokeStyle = outline; ctx.lineWidth = p.r * 0.44;
+    ctx.beginPath();
+    ctx.moveTo(legA.kneeX, legA.kneeY);
+    ctx.lineTo(legA.footX, legA.footY - p.r * 0.12);
+    ctx.stroke();
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = p.r * 0.32;
+    ctx.beginPath();
+    ctx.moveTo(legA.kneeX, legA.kneeY);
+    ctx.lineTo(legA.footX, legA.footY - p.r * 0.12);
+    ctx.stroke();
+    // knee joint
+    ctx.fillStyle = dark;
+    ctx.strokeStyle = outline; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(legA.kneeX, legA.kneeY, p.r * 0.18, 0, TAU); ctx.fill(); ctx.stroke();
+    // knee guard
+    ctx.fillStyle = metal;
+    ctx.beginPath();
+    ctx.arc(legA.kneeX + 2, legA.kneeY - 2, p.r * 0.14, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = metalDark;
+    ctx.beginPath();
+    ctx.arc(legA.kneeX + 2, legA.kneeY - 2, p.r * 0.06, 0, TAU);
+    ctx.fill();
+    drawFoot(legA.footX, legA.footY, false);
 
-    // bracer on forearm
-    const midX = p.r * 0.28, midY = p.r * 0.36;
+    // ---------- FRONT ARM (draws string) ----------
+    const armSwing = moving ? Math.sin(phB) * 0.25 : 0; // counter-phase to front leg
     ctx.save();
-    ctx.translate(midX, midY);
-    ctx.rotate(0.8);
+    ctx.translate(shoulderW, shoulderY + breathe * 0.3);
+    ctx.rotate(bowTilt * 0.4 + armSwing);
+
+    // elbow target: reach toward bow string
+    const handTX = p.r * (0.15 + drawPull * 0.05) - upperArmL * 0.2;
+    const handTY = p.r * 0.55 - drawPull * p.r * 0.25;
+    // elbow sticks out down-forward
+    const elbowFX = upperArmL * 0.55;
+    const elbowFY = p.r * 0.45;
+
+    drawLimb(
+      { x: 0, y: 0 },
+      { x: elbowFX, y: elbowFY },
+      { x: handTX + elbowFX * 0.3, y: handTY },
+      p.r * 0.32, col, true
+    );
+
+    // bracer
+    ctx.save();
+    ctx.translate(elbowFX + (handTX - elbowFX) * 0.4, elbowFY + (handTY - elbowFY) * 0.4);
+    ctx.rotate(Math.atan2(handTY - elbowFY, handTX - elbowFX));
     ctx.fillStyle = leather;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.3;
     ctx.beginPath();
@@ -2236,39 +2280,40 @@ const Game = {
     ctx.beginPath(); ctx.moveTo(-p.r * 0.13, 0); ctx.lineTo(p.r * 0.13, 0); ctx.stroke();
     ctx.restore();
 
-    // glove
+    // glove / drawing hand
+    const handX = handTX + elbowFX * 0.3;
+    const handY = handTY;
     ctx.fillStyle = leather;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(handX, handY, p.r * 0.21, 0, TAU);
     ctx.fill(); ctx.stroke();
-    // glove knuckle highlight
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
     ctx.beginPath();
     ctx.arc(handX - 2, handY - 3, p.r * 0.1, 0, TAU);
     ctx.fill();
-    // finger wrap toward string
-    if (drawPull > 0.2) {
+    // fingers pulling string
+    if (drawPull > 0.15) {
       ctx.strokeStyle = leatherDark; ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(handX, handY);
-      ctx.lineTo(handX - p.r * 0.15, handY - p.r * 0.08);
+      ctx.lineTo(handX - p.r * 0.2, handY - p.r * 0.05);
       ctx.stroke();
     }
     ctx.restore();
 
-    // ============ HEAD ============
+    // ---------- HEAD ----------
     ctx.save();
     ctx.translate(0, headY + breathe * 0.5);
     ctx.rotate(bowTilt * 0.22);
 
-    // hair back tuft
+    // hair tuft
     ctx.fillStyle = '#5d4037';
     ctx.strokeStyle = outline; ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.ellipse(-headR * 0.35, headR * 0.15, headR * 0.5, headR * 0.55, -0.4, 0, TAU);
     ctx.fill(); ctx.stroke();
 
-    // hood back volume
+    // hood back
     const hoodG = ctx.createRadialGradient(-headR * 0.2, -headR * 0.3, headR * 0.2, 0, 0, headR * 1.3);
     hoodG.addColorStop(0, light);
     hoodG.addColorStop(0.5, col);
@@ -2280,7 +2325,7 @@ const Game = {
     ctx.fill(); ctx.stroke();
 
     // face
-    const faceG = ctx.createRadialGradient(headR * 0.2, headR * 0.0, headR * 0.1, headR * 0.15, headR * 0.1, headR * 0.9);
+    const faceG = ctx.createRadialGradient(headR * 0.2, 0, headR * 0.1, headR * 0.15, headR * 0.1, headR * 0.9);
     faceG.addColorStop(0, hurt ? '#fff' : '#ffe0c2');
     faceG.addColorStop(1, hurt ? '#fff' : skinShade);
     ctx.fillStyle = faceG;
@@ -2290,7 +2335,7 @@ const Game = {
     ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // hood front rim with gold trim
+    // hood rim + gold trim
     const rimG = ctx.createLinearGradient(-headR, -headR, headR, 0);
     rimG.addColorStop(0, light);
     rimG.addColorStop(1, dark);
@@ -2299,12 +2344,12 @@ const Game = {
     ctx.beginPath();
     ctx.ellipse(-headR * 0.12, -headR * 0.38, headR * 1.06, headR * 0.78, -0.12, Math.PI * 0.92, Math.PI * 2.08);
     ctx.fill(); ctx.stroke();
-    // gold trim line on rim
     ctx.strokeStyle = gold; ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(-headR * 0.12, -headR * 0.38, headR * 0.98, headR * 0.7, -0.12, Math.PI * 1.05, Math.PI * 1.95);
     ctx.stroke();
-    // hood peak feather/tuft
+
+    // hood feather
     ctx.fillStyle = light;
     ctx.strokeStyle = outline; ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -2314,18 +2359,16 @@ const Game = {
     ctx.closePath();
     ctx.fill(); ctx.stroke();
 
-    // eyes — look along aim
+    // eyes
     const eyeLookX = aimX * 1.6 * (flip ? -1 : 1);
     const eyeLookY = aim * 2.2;
     const eyeY = headR * 0.1;
-    const eyeX1 = headR * 0.0, eyeX2 = headR * 0.42;
+    const eyeX1 = 0, eyeX2 = headR * 0.42;
     const eyeW = headR * 0.23, eyeH = headR * 0.28;
 
-    // eye whites
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.ellipse(eyeX1, eyeY, eyeW, eyeH, 0, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.ellipse(eyeX2, eyeY, eyeW, eyeH, 0, 0, TAU); ctx.fill();
-    // iris gradient
     const irisG = ctx.createRadialGradient(
       eyeX1 + eyeLookX, eyeY + eyeLookY, 1,
       eyeX1 + eyeLookX, eyeY + eyeLookY, eyeW * 0.75
@@ -2336,15 +2379,12 @@ const Game = {
     ctx.fillStyle = irisG;
     ctx.beginPath(); ctx.arc(eyeX1 + eyeLookX, eyeY + eyeLookY, eyeW * 0.62, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(eyeX2 + eyeLookX, eyeY + eyeLookY, eyeW * 0.62, 0, TAU); ctx.fill();
-    // pupils
     ctx.fillStyle = '#0a0a14';
     ctx.beginPath(); ctx.arc(eyeX1 + eyeLookX, eyeY + eyeLookY, eyeW * 0.3, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(eyeX2 + eyeLookX, eyeY + eyeLookY, eyeW * 0.3, 0, TAU); ctx.fill();
-    // eye highlights
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.beginPath(); ctx.arc(eyeX1 + eyeLookX - 2, eyeY + eyeLookY - 2.5, eyeW * 0.18, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(eyeX2 + eyeLookX - 2, eyeY + eyeLookY - 2.5, eyeW * 0.18, 0, TAU); ctx.fill();
-    // upper eyelid line
     ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(eyeX1 - eyeW, eyeY - eyeH * 0.5);
@@ -2355,7 +2395,7 @@ const Game = {
     ctx.quadraticCurveTo(eyeX2, eyeY - eyeH * 1.15, eyeX2 + eyeW, eyeY - eyeH * 0.5);
     ctx.stroke();
 
-    // determined brows
+    // brows
     ctx.strokeStyle = '#4e342e'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(eyeX1 - eyeW * 0.8, eyeY - eyeH * 1.35);
@@ -2366,20 +2406,17 @@ const Game = {
     ctx.lineTo(eyeX2 - eyeW * 0.5, eyeY - eyeH * 0.95);
     ctx.stroke();
 
-    // nose + mouth
+    // nose + smirk + blush
     ctx.strokeStyle = skinShade; ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(headR * 0.28, eyeY + eyeH * 0.7);
     ctx.lineTo(headR * 0.22, eyeY + eyeH * 1.15);
     ctx.stroke();
-    // confident smirk
     ctx.strokeStyle = '#bf360c'; ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(headR * 0.08, eyeY + eyeH * 1.7);
     ctx.quadraticCurveTo(headR * 0.28, eyeY + eyeH * 1.95, headR * 0.48, eyeY + eyeH * 1.6);
     ctx.stroke();
-
-    // cheek blush
     ctx.fillStyle = 'rgba(255,138,128,0.28)';
     ctx.beginPath();
     ctx.ellipse(headR * 0.02, eyeY + eyeH * 1.3, headR * 0.16, headR * 0.1, 0, 0, TAU);
@@ -2387,7 +2424,7 @@ const Game = {
 
     ctx.restore(); // head
 
-    // rim light on left edge (fake top-left light)
+    // rim light
     if (!hurt) {
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 2;
